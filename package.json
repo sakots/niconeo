@@ -10,6 +10,7 @@
     "check": "tsc --noEmit"
   },
   "devDependencies": {
+    "@fission-ai/openspec": "1.16.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.8.0"
   }
