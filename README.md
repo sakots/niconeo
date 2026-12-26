@@ -65,6 +65,16 @@ pnpm run build:loader
 
 NEO 本体と CSS は起動時に公式 `funige/neo` の `master` 最新コミット SHA を GitHub API から取得し、SHA 固定の jsDelivr URL で読み込みます。GitHub API または jsDelivr を利用できない場合は、`https://oekakibbs.moe/apps/neo/` の `neo.js` / `neo.css` をキャッシュ回避パラメータ付きで使います。どちらも大百科側の Content Security Policy により禁止されている環境では起動できません。
 
+## OpenSpec での開発
+
+`pnpm install --frozen-lockfile` で、このリポジトリが使用する OpenSpec CLI もインストールされます。グローバルインストールは不要です。
+
+- `/opsx:propose` で変更を提案し、`openspec/changes/` に要件と作業項目をまとめます。
+- `/opsx:apply` で作業項目に沿って実装します。仕様・資料を先に更新し、テストを書いてから実装します。
+- 検証が通ったら `/opsx:archive` で変更を閉じ、確定した仕様を `openspec/specs/` に反映します。
+
+CLI では `pnpm exec openspec list` で進行中の変更を確認し、`pnpm exec openspec validate <変更名> --strict` で提案を検証できます。
+
 ## 実装上の前提
 
 お絵カキコの投稿用キャンバスは `#OImgBlog` です。NEO の「投稿」は PaintBBS プロトコルで送信せず、このキャンバスに PNG 相当のピクセルを転記して `input` / `change` イベントを発火します。操作用の `#OEditBlog` ではなく投稿用キャンバスを明示的に更新するため、投稿時に空の画像になる問題を防ぎます。投稿ボタンは自動クリックせず、利用者が大百科ページで最終確認して送信します。
