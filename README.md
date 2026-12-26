@@ -43,10 +43,12 @@ javascript:(async()=>{const i='nico-neo-loader';if(document.getElementById(i))re
 
 ## ビルドと導入
 
+`package.json` の `packageManager` で指定したバージョンの pnpm を使用します。
+
 ```sh
-npm install
-npm run check
-npm run build
+pnpm install --frozen-lockfile
+pnpm run check
+pnpm run build
 ```
 
 生成される `dist/bookmarklet.url.txt` の一行全体を、ブックマークの URL に貼り付けてください。お絵カキコ編集画面でそのブックマークを実行し、NEO 側の「投稿」を押すと絵が元のキャンバスへ反映されます。続けて元ページの「投稿」ボタンで送信してください。
@@ -56,7 +58,7 @@ npm run build
 `appneo` と同じ GitHub API + jsDelivr 方式のローダーを生成できます。`sakots/niconeo` の `main` に `dist/bookmarklet.js` をコミットして公開してください。
 
 ```sh
-npm run build:loader
+pnpm run build:loader
 ```
 
 `dist/bookmarklet-loader.url.txt` が生成されます。ローダーは GitHub API から `main` の最新コミット SHA を取得して `https://cdn.jsdelivr.net/gh/sakots/niconeo@<SHA>/dist/bookmarklet.js` を読み込みます。API に接続できない場合だけ、キャッシュ回避パラメータ付きの `main` を読み込みます。本体（約 4 KB）は起動時に取得するため、ブックマーク URL 自体は約 750 文字です。ローダーの script 要素は実行後も残し、NEO の実行中に読み込み元が消えないようにしています。
