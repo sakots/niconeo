@@ -26,7 +26,12 @@ interface NeoApi {
   init(): boolean;
   start(): void;
   setColor(color: string): void;
-  painter: { getImage(): HTMLCanvasElement };
+  storage: Storage | null;
+  painter: {
+    canvasCtx: CanvasRenderingContext2D[];
+    getImage(): HTMLCanvasElement | null;
+    updateDestCanvas(x: number, y: number, width: number, height: number): void;
+  };
 }
 
 const DEFAULT_NEO_BASE = "https://oekakibbs.moe/apps/neo/";
@@ -138,6 +143,59 @@ function emitNativeEvents(canvas: HTMLCanvasElement): void {
   canvas.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+async function readDraft(storage: Storage): Promise<HTMLImageElement[] | null> {
+  // Match NEO's three-day lifetime and two-layer PNG session format.
+  const timestamp = Number(storage.getItem("timestamp"));
+  if (!(timestamp > 0 && Date.now() - timestamp <= 3 * 86400_000)) return null;
+  const baseUrl = storage.getItem("layer0");
+  const topUrl = storage.getItem("layer1");
+  if (!baseUrl?.startsWith("data:image/png;base64,") || !topUrl?.startsWith("data:image/png;base64,")) {
+    return null;
+  }
+  try {
+    const images = await Promise.all([baseUrl, topUrl].map(async (url) => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return image;
+    }));
+    const [base, top] = images;
+    return base.naturalWidth === top.naturalWidth && base.naturalHeight === top.naturalHeight
+      ? images : null;
+  } catch {
+    return null; // Leave unreadable drafts untouched.
+  }
+}
+
+function chooseSource(dialog: HTMLDialogElement): Promise<string> {
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true });
+    dialog.showModal();
+  });
+}
+
+function initNeo(neo: NeoApi, storage: Storage | null): void {
+  // Both NEO distributions read window.localStorage directly during their
+  // synchronous init(), and clear the draft if no restore is requested.
+  const original = Object.getOwnPropertyDescriptor(window, "localStorage");
+  const isolated = new Map<string, string>();
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => isolated.get(key) ?? null,
+      removeItem: (key: string) => isolated.delete(key),
+    },
+  });
+  try {
+    if (!neo.init()) throw new Error("NEO の描画領域を初期化できませんでした。");
+  } finally {
+    if (original) Object.defineProperty(window, "localStorage", original);
+    else Reflect.deleteProperty(window, "localStorage");
+    // NEO's pagehide handler must not replace or clear a pre-existing draft.
+    neo.storage = storage;
+  }
+}
+
 function install(): void {
   window.__nicoNeo?.close();
 
@@ -146,19 +204,18 @@ function install(): void {
     fail("お絵カキコの編集画面で実行してください（投稿用 #OImgBlog が見つかりません）。");
   }
 
+  let snapshot: ImageData | null = null;
+  let unreadable = false;
+  try {
+    if (target.width && target.height) {
+      snapshot = target.getContext("2d")?.getImageData(0, 0, target.width, target.height) ?? null;
+      unreadable = !snapshot;
+    }
+  } catch {
+    unreadable = true;
+  }
   const width = Math.max(1, target.width || Math.round(target.getBoundingClientRect().width));
   const height = Math.max(1, target.height || Math.round(target.getBoundingClientRect().height));
-  // Reserve room for the overlay padding, title bar, and borders.  NEO's
-  // applet dimensions include its controls, so only the canvas itself will
-  // scroll when an unusually large canvas cannot fit in the viewport.
-  const appletWidth = Math.min(
-    Math.max(width + 100, 400),
-    Math.max(300, window.innerWidth - 48),
-  );
-  const appletHeight = Math.min(
-    Math.max(height + 160, 460),
-    Math.max(360, window.innerHeight - 72),
-  );
 
   const root = document.createElement("div");
   root.id = ROOT_ID;
@@ -173,9 +230,16 @@ function install(): void {
           <span>「投稿」でお絵カキコのキャンバスへ反映します</span>
           <button type="button" class="nico-neo-close" aria-label="閉じる">×</button>
         </div>
-        <div class="neo-applet-paintbbs" data-width="${appletWidth}" data-height="${appletHeight}"></div>
       </div>
-    </div>`;
+    </div>
+    <dialog aria-labelledby="nico-neo-source-title">
+      <p id="nico-neo-source-title">どちらの絵から編集を始めますか？</p>
+      <form method="dialog">
+        <button value="canvas" autofocus>お絵カキコの絵を取り込む</button>
+        <button value="draft">NEO の下書きを復元する</button>
+        <button value="cancel">キャンセル</button>
+      </form>
+    </dialog>`;
   document.body.append(root);
 
   const style = document.createElement("style");
@@ -185,6 +249,7 @@ function install(): void {
     #${ROOT_ID} .nico-neo-bar{position:relative;z-index:10000;display:flex;gap:12px;align-items:center;padding:8px 12px;color:#222;font:14px sans-serif}
     #${ROOT_ID} .nico-neo-bar span{flex:1}#${ROOT_ID} input[type=color]{width:28px;height:28px;padding:1px}.nico-neo-close{font-size:22px;line-height:1}
     #${ROOT_ID}.nico-neo-fullscreen .nico-neo-bar{position:fixed;top:8px;right:12px;background:#fff;border:1px solid #888;box-shadow:0 1px 4px #0006}
+    #${ROOT_ID} dialog form{display:flex;flex-wrap:wrap;gap:8px}
   `;
   document.head.append(style);
 
@@ -206,8 +271,11 @@ function install(): void {
   };
   document.addEventListener("neo:fullscreenchange", syncFullscreenHeader);
 
+  const dialog = root.querySelector("dialog")!;
+  const previousCallback = document.paintBBSCallback;
   const close = () => {
-    document.paintBBSCallback = undefined;
+    if (dialog.open) dialog.close();
+    if (document.paintBBSCallback === reflect) document.paintBBSCallback = previousCallback;
     document.removeEventListener("neo:colorchange", syncColorPicker);
     document.removeEventListener("neo:fullscreenchange", syncFullscreenHeader);
     root.remove();
@@ -220,7 +288,7 @@ function install(): void {
   // NEO calls this when its built-in 投稿 button is pressed. Returning false
   // prevents NEO's PaintBBS-protocol upload; the host editor remains responsible
   // for its normal authenticated submission.
-  document.paintBBSCallback = (message) => {
+  const reflect = (message: string) => {
     if (message !== "check") return undefined;
     const image = window.Neo?.painter.getImage();
     const context = target.getContext("2d");
@@ -238,23 +306,60 @@ function install(): void {
 
   const start = async () => {
     try {
+      const storage = window.localStorage;
+      const draft = await readDraft(storage);
+      if (!root.isConnected) return;
+      const choice = draft ? await chooseSource(dialog) : "canvas";
+      if (!root.isConnected) return;
+      if (choice !== "canvas" && choice !== "draft") {
+        close();
+        return;
+      }
+      const images = choice === "draft" ? draft : null;
+      if (!images && unreadable) throw new Error("お絵カキコの絵を取り込めませんでした。");
+
       await loadNeo();
+      if (!root.isConnected) return;
       const neo = window.Neo;
-      if (!neo) fail("NEO の初期化に失敗しました。");
+      if (!neo) throw new Error("NEO の初期化に失敗しました。");
+
+      const imageWidth = images?.[0].naturalWidth ?? width;
+      const imageHeight = images?.[0].naturalHeight ?? height;
+      const applet = document.createElement("div");
+      applet.className = "neo-applet-paintbbs";
+      // Leave space for the editor controls; NEO can scroll larger images.
+      applet.dataset.width = String(Math.min(
+        Math.max(imageWidth + 100, 400), Math.max(300, window.innerWidth - 48),
+      ));
+      applet.dataset.height = String(Math.min(
+        Math.max(imageHeight + 160, 460), Math.max(360, window.innerHeight - 72),
+      ));
+      root.querySelector(".nico-neo-panel")!.append(applet);
       neo.params = {
         paintbbs: {
-          image_width: String(width),
-          image_height: String(height),
+          image_width: String(imageWidth),
+          image_height: String(imageHeight),
           neo_show_right_button: "true",
           neo_disable_grid_touch_move: "true",
           neo_confirm_unload: "false",
         },
       };
-      if (!neo.init()) fail("NEO の描画領域を初期化できませんでした。");
+      const hasSavedDraft = ["timestamp", "layer0", "layer1"].some((key) => storage.getItem(key) !== null);
+      initNeo(neo, hasSavedDraft ? null : storage);
+      const painter = neo.painter;
+      if (images) {
+        images.forEach((image, index) => painter.canvasCtx[index].drawImage(image, 0, 0));
+      } else if (snapshot) {
+        painter.canvasCtx[0].putImageData(snapshot, 0, 0);
+      }
+      snapshot = null;
+      painter.updateDestCanvas(0, 0, imageWidth, imageHeight);
+      document.paintBBSCallback = reflect;
       neo.start();
     } catch (error) {
+      if (!root.isConnected) return;
       close();
-      fail(error instanceof Error ? error.message : "予期しないエラーです。");
+      window.alert(`NicoNEO: ${error instanceof Error ? error.message : "予期しないエラーです。"}`);
     }
   };
   void start();
