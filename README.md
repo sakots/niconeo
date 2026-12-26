@@ -1,5 +1,10 @@
 # NicoNEO bookmarklet
 
+![Last commit](https://img.shields.io/github/last-commit/sakots/niconeo)
+![version](https://img.shields.io/github/v/release/sakots/niconeo)
+![Downloads](https://img.shields.io/github/downloads/sakots/niconeo/total)
+![License](https://img.shields.io/github/license/sakots/niconeo)
+
 ![お絵カキコ編集画面で開いた PaintBBS NEO](imgs/image-3.png)
 
 NicoNEO は、ニコニコ大百科のお絵カキコ編集画面で PaintBBS NEO を使えるようにするブックマークレットです。描画結果はお絵カキコのキャンバスへ戻し、送信は大百科の標準フォームで行います。
