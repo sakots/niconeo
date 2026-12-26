@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "packageManager": "pnpm@12.30.1",
   "scripts": {
     "build": "esbuild src/bookmarklet.ts --bundle --format=iife --target=es2020 --minify --outfile=dist/bookmarklet.js && node scripts/make-bookmarklet-url.mjs",
     "build:loader": "node scripts/make-loader-url.mjs",
