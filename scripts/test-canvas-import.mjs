@@ -18,7 +18,12 @@ async function exercise(root, bookmarklet, sha) {
   const ctx = target.getContext('2d', { willReadFrequently: true });
   const alerts = [];
   window.alert = (message) => alerts.push(message);
-  window.confirm = () => { throw new Error('予期しない NEO の復元確認'); };
+  window.confirm = (message) => {
+    if (/^(?:Window view|Page view)\?$/.test(message) || /^(?:ウィンドウビュー|ページビュー)？$/.test(message)) {
+      return true;
+    }
+    throw new Error(`予期しない NEO の確認: ${message}`);
+  };
   // Redirect only the release lookup and CDN asset URLs to the fixture.
   const originalFetch = window.fetch;
   window.fetch = (url, options) => String(url).startsWith('https://api.github.com/repos/funige/neo/')
@@ -174,6 +179,34 @@ async function exercise(root, bookmarklet, sha) {
   equal(pixel(layer(0), 0, 0), red, 'unreadable draft falls back to canvas');
   close();
   equal(stored(), brokenDraft, 'unreadable draft is not removed');
+
+  target.width = 800;
+  target.height = 700;
+  launch();
+  await editor();
+  const button = document.getElementById('neo-window');
+  const toggleWindow = () => {
+    button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, buttons: 1 }));
+    button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  };
+  const bar = document.querySelector('.nico-neo-bar');
+  const canvas = Neo.painter.destCanvas;
+  const pageHeight = canvas.height;
+  toggleWindow();
+  const windowView = document.getElementById('neo-windowView');
+  equal(windowView.contains(button), true, 'window mode entered');
+  equal(canvas.height > pageHeight, true, 'window mode enlarges drawing area');
+  for (const id of ['neo-redo', 'neo-undo', 'neo-fill', 'neo-window']) {
+    const control = document.getElementById(id);
+    const { top, left, width, height } = control.getBoundingClientRect();
+    equal(top >= bar.getBoundingClientRect().bottom, true, `${id} is below NicoNEO title bar`);
+    const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+    equal(control.contains(hit), true, `${id} can receive pointer input`);
+  }
+  toggleWindow();
+  equal(document.getElementById('neo-pageView').contains(button), true, 'page mode restored');
+  equal(canvas.height, pageHeight, 'page drawing size restored');
+  close();
 }
 
 const [js, css, bookmarklet] = await Promise.all([
@@ -241,9 +274,9 @@ try {
     if (result === 'pending') await delay(50);
   }
   assert.equal(result, 'PASS');
-  console.log('Canvas import, NEO drawing and draft selection passed.');
+  console.log('Canvas import, NEO drawing, draft selection and window mode passed.');
 } finally {
   chrome.kill();
   await exited.catch(() => {});
-  await rm(profile, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 3 });
 }

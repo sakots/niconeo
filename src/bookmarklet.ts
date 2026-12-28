@@ -248,7 +248,14 @@ function install(): void {
     #${ROOT_ID} .nico-neo-panel{max-width:100%;max-height:100%;overflow:hidden;background:#fff;box-shadow:0 8px 30px #000}
     #${ROOT_ID} .nico-neo-bar{position:relative;z-index:10000;display:flex;gap:12px;align-items:center;padding:8px 12px;color:#222;font:14px sans-serif}
     #${ROOT_ID} .nico-neo-bar span{flex:1}#${ROOT_ID} input[type=color]{width:28px;height:28px;padding:1px}.nico-neo-close{font-size:22px;line-height:1}
-    #${ROOT_ID}.nico-neo-fullscreen .nico-neo-bar{position:fixed;top:8px;right:12px;background:#fff;border:1px solid #888;box-shadow:0 1px 4px #0006}
+    /* NEO reparents the editor before measuring it. Reserve the title row in
+       that same layout pass so the canvas and tools fit the remaining space. */
+    #${ROOT_ID}:has(#neo-windowView > #neo-container) .nico-neo-shade{padding:0}
+    #${ROOT_ID}:has(#neo-windowView > #neo-container) .nico-neo-panel{display:grid;grid-template-rows:auto minmax(0,1fr);width:100%;height:100%}
+    #${ROOT_ID}:has(#neo-windowView > #neo-container) .nico-neo-bar{flex-wrap:wrap}
+    #${ROOT_ID}:has(#neo-windowView > #neo-container) #neo-pageView{display:none}
+    #${ROOT_ID} #neo-windowView:has(> #neo-container){position:relative;overflow:hidden}
+    #${ROOT_ID} #neo-windowView > #neo-container{box-sizing:border-box}
     #${ROOT_ID} dialog form{display:flex;flex-wrap:wrap;gap:8px}
   `;
   document.head.append(style);
@@ -265,19 +272,12 @@ function install(): void {
     window.Neo?.setColor(colorPicker.value);
   });
 
-  const syncFullscreenHeader = (event: Event) => {
-    const fullscreen = (event as CustomEvent<{ fullscreen?: unknown }>).detail?.fullscreen;
-    root.classList.toggle("nico-neo-fullscreen", fullscreen === true);
-  };
-  document.addEventListener("neo:fullscreenchange", syncFullscreenHeader);
-
   const dialog = root.querySelector("dialog")!;
   const previousCallback = document.paintBBSCallback;
   const close = () => {
     if (dialog.open) dialog.close();
     if (document.paintBBSCallback === reflect) document.paintBBSCallback = previousCallback;
     document.removeEventListener("neo:colorchange", syncColorPicker);
-    document.removeEventListener("neo:fullscreenchange", syncFullscreenHeader);
     root.remove();
     style.remove();
     delete window.__nicoNeo;
